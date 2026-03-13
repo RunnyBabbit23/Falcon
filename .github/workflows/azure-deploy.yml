@@ -1,0 +1,53 @@
+name: Build, Scan, and Deploy to Azure
+
+on:
+  push:
+    branches: [main]
+
+env:
+  ACR_REGISTRY: ${{ secrets.ACR_REGISTRY }}       # e.g. myacr.azurecr.io
+  IMAGE_REPOSITORY: ${{ secrets.IMAGE_REPOSITORY }} # e.g. myapp
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build-scan-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to Azure Container Registry
+        uses: azure/docker-login@v1
+        with:
+          login-server: ${{ env.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Build and push image to ACR
+        run: |
+          docker build -t $ACR_REGISTRY/$IMAGE_REPOSITORY:$IMAGE_TAG .
+          docker push $ACR_REGISTRY/$IMAGE_REPOSITORY:$IMAGE_TAG
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FalconPy
+        run: pip install crowdstrike-falconpy python-dotenv
+
+      - name: CrowdStrike Image Scan
+        env:
+          FALCON_CLIENT_ID: ${{ secrets.FALCON_CLIENT_ID }}
+          FALCON_CLIENT_SECRET: ${{ secrets.FALCON_CLIENT_SECRET }}
+        run: |
+          python scan_image.py scan \
+            --registry $ACR_REGISTRY \
+            --repository $IMAGE_REPOSITORY \
+            --tag $IMAGE_TAG \
+            --fail-on critical
+
+      # Only runs if scan step exits 0
+      - name: Deploy to Azure
+        run: echo "Add your az CLI deploy command here (ACI, AKS, App Service, etc.)"
